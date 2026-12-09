@@ -79,6 +79,10 @@ class Client(pystac.Catalog, QueryablesMixin, CatalogsMixin):
     :meth:`get_collections`, and the collection write methods.
     ``None`` means :class:`~pystac_client.CollectionClient`."""
 
+    child_catalog_class: ClassVar["type[Client] | None"] = None
+    """The class of the catalogs read through links, such as from
+    :meth:`get_children`. ``None`` means :class:`~pystac_client.Client`."""
+
     def __init__(
         self,
         id: str,

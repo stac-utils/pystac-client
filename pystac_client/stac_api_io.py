@@ -281,7 +281,11 @@ class StacApiIO(DefaultStacIO):
         d = migrate_to_latest(d, info)
 
         if info.object_type == pystac.STACObjectType.CATALOG:
-            result = pystac_client.client.Client.from_dict(
+            catalog_class = (
+                getattr(root, "child_catalog_class", None)
+                or pystac_client.client.Client
+            )
+            result = catalog_class.from_dict(
                 d, href=str(href), root=root, migrate=False, preserve_dict=preserve_dict
             )
             result._stac_io = self

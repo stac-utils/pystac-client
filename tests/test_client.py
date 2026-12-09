@@ -15,7 +15,7 @@ from dateutil.tz import tzutc
 from pystac import MediaType
 from requests_mock import Mocker
 
-from pystac_client import Client, CollectionClient
+from pystac_client import CatalogClient, Client, CollectionClient
 from pystac_client._utils import Modifiable, stac_body
 from pystac_client.conformance import ConformanceClasses
 from pystac_client.errors import ClientTypeError, IgnoredResultWarning
@@ -1303,3 +1303,96 @@ class TestCollectionClientClass:
         )
 
         assert type(found) is CollectionClient
+
+
+class CatalogHookCatalog(CatalogClient):
+    pass
+
+
+class CatalogHookClient(Client):
+    pass
+
+
+CatalogHookClient.catalog_client_class = CatalogHookCatalog
+
+
+class ChildHookCatalog(Client):
+    pass
+
+
+class ChildHookClient(Client):
+    pass
+
+
+ChildHookClient.child_catalog_class = ChildHookCatalog
+
+_HOOK_CATALOG = {
+    "type": "Catalog",
+    "stac_version": "1.0.0",
+    "id": "forestry",
+    "description": "Forestry",
+    "links": [],
+}
+
+
+class TestChildCatalogClass:
+    def test_child_catalog_default_is_client(self) -> None:
+        io = StacApiIO()
+        client = Client("root", "root")
+
+        found = io.stac_object_from_dict(
+            deepcopy(_HOOK_CATALOG), root=client, preserve_dict=False
+        )
+
+        assert type(found) is Client
+
+    def test_child_catalog_uses_root_class(self) -> None:
+        io = StacApiIO()
+        client = ChildHookClient("root", "root")
+
+        found = io.stac_object_from_dict(
+            deepcopy(_HOOK_CATALOG), root=client, preserve_dict=False
+        )
+
+        assert type(found) is ChildHookCatalog
+
+    def test_catalog_client_class_does_not_apply_to_children(self) -> None:
+        io = StacApiIO()
+        client = CatalogHookClient("root", "root")
+
+        found = io.stac_object_from_dict(
+            deepcopy(_HOOK_CATALOG), root=client, preserve_dict=False
+        )
+
+        assert type(found) is Client
+
+    def test_child_catalog_without_root_is_client(self) -> None:
+        io = StacApiIO()
+
+        found = io.stac_object_from_dict(deepcopy(_HOOK_CATALOG), preserve_dict=False)
+
+        assert type(found) is Client
+
+    def test_get_children_uses_root_class(self, requests_mock: Mocker) -> None:
+        child_url = f"{_HOOK_ROOT}/forestry"
+        requests_mock.get(
+            _HOOK_ROOT,
+            json={
+                "type": "Catalog",
+                "id": "root",
+                "description": "root",
+                "stac_version": "1.0.0",
+                "conformsTo": ["https://api.stacspec.org/v1.0.0/collections"],
+                "links": [
+                    {"rel": "self", "href": _HOOK_ROOT, "type": "application/json"},
+                    {"rel": "root", "href": _HOOK_ROOT, "type": "application/json"},
+                    {"rel": "child", "href": child_url, "type": "application/json"},
+                ],
+            },
+        )
+        requests_mock.get(child_url, json=deepcopy(_HOOK_CATALOG))
+        client = ChildHookClient.open(_HOOK_ROOT)
+
+        children = list(client.get_children())
+
+        assert [type(child) for child in children] == [ChildHookCatalog]
