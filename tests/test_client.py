@@ -3,9 +3,10 @@ import json
 import os.path
 import warnings
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import datetime
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
 import pystac
@@ -14,8 +15,9 @@ from dateutil.tz import tzutc
 from pystac import MediaType
 from requests_mock import Mocker
 
-from pystac_client import Client, CollectionClient
-from pystac_client._utils import Modifiable
+from pystac_client import CatalogClient, Client, CollectionClient
+from pystac_client._utils import Modifiable, stac_body
+from pystac_client.collection_search import CollectionSearch
 from pystac_client.conformance import ConformanceClasses
 from pystac_client.errors import ClientTypeError, IgnoredResultWarning
 from pystac_client.exceptions import APIError
@@ -1128,13 +1130,10 @@ class TestCollectionTransactions:
 
         assert requests_mock.request_history[-1].method == "GET"
 
-    def test_create_collection_does_not_mutate_dict(
-        self, requests_mock: Mocker
-    ) -> None:
-        client = self._open_client(requests_mock)
+    def test_create_collection_does_not_mutate_dict(self) -> None:
         collection_dict = self._collection_dict()
 
-        assert client._collection_body(collection_dict) is not collection_dict
+        assert stac_body(collection_dict, "collection") is not collection_dict
 
     @pytest.mark.parametrize("status_code", [401, 403, 404, 500])
     def test_delete_collection_error(
@@ -1203,3 +1202,244 @@ class TestCollectionTransactions:
         client.get_collection("aster-l1t")
 
         assert get_mock.call_count == 2
+
+
+class CollectionHookCollection(CollectionClient):
+    pass
+
+
+class CollectionHookClient(Client):
+    pass
+
+
+CollectionHookClient.collection_client_class = CollectionHookCollection
+
+_HOOK_ROOT = "https://stac.example.com"
+_HOOK_COLLECTION = {
+    "type": "Collection",
+    "stac_version": "1.0.0",
+    "id": "aster-l1t",
+    "description": "ASTER",
+    "license": "proprietary",
+    "extent": {
+        "spatial": {"bbox": [[-180, -90, 180, 90]]},
+        "temporal": {"interval": [[None, None]]},
+    },
+    "links": [{"rel": "self", "href": f"{_HOOK_ROOT}/collections/aster-l1t"}],
+}
+
+
+def _hook_root(requests_mock: Mocker, client_class: type[Client]) -> Client:
+    requests_mock.get(
+        _HOOK_ROOT,
+        json={
+            "type": "Catalog",
+            "id": "root",
+            "description": "root",
+            "stac_version": "1.0.0",
+            "conformsTo": ["https://api.stacspec.org/v1.0.0/collections"],
+            "links": [
+                {"rel": "self", "href": _HOOK_ROOT, "type": "application/json"},
+                {"rel": "root", "href": _HOOK_ROOT, "type": "application/json"},
+                {
+                    "rel": "data",
+                    "href": f"{_HOOK_ROOT}/collections",
+                    "type": "application/json",
+                },
+            ],
+        },
+    )
+    requests_mock.get(f"{_HOOK_ROOT}/collections/aster-l1t", json=_HOOK_COLLECTION)
+    requests_mock.get(
+        f"{_HOOK_ROOT}/collections",
+        json={"collections": [_HOOK_COLLECTION], "links": []},
+    )
+    return client_class.open(_HOOK_ROOT)
+
+
+class TestCollectionClientClass:
+    def test_default_is_collection_client(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, Client)
+
+        assert type(client.get_collection("aster-l1t")) is CollectionClient
+
+    def test_get_collection_uses_subclass(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, CollectionHookClient)
+
+        collection = client.get_collection("aster-l1t")
+
+        assert type(collection) is CollectionHookCollection
+
+    def test_get_collections_uses_subclass(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, CollectionHookClient)
+
+        collections = list(client.get_collections())
+
+        assert [type(c) for c in collections] == [CollectionHookCollection]
+
+    def test_collection_from_dict_uses_subclass(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, CollectionHookClient)
+
+        collection = client._collection_from_dict(deepcopy(_HOOK_COLLECTION))
+
+        assert type(collection) is CollectionHookCollection
+
+    def test_stac_object_from_dict_uses_root_subclass(
+        self, requests_mock: Mocker
+    ) -> None:
+        client = _hook_root(requests_mock, CollectionHookClient)
+        assert client._stac_io is not None
+
+        found = client._stac_io.stac_object_from_dict(
+            deepcopy(_HOOK_COLLECTION), root=client, preserve_dict=False
+        )
+
+        assert type(found) is CollectionHookCollection
+
+    def test_stac_object_from_dict_without_root(self) -> None:
+        io = StacApiIO()
+
+        found = io.stac_object_from_dict(
+            deepcopy(_HOOK_COLLECTION), preserve_dict=False
+        )
+
+        assert type(found) is CollectionClient
+
+
+class CatalogHookCatalog(CatalogClient):
+    pass
+
+
+class CatalogHookClient(Client):
+    pass
+
+
+CatalogHookClient.catalog_client_class = CatalogHookCatalog
+
+
+class ChildHookCatalog(Client):
+    pass
+
+
+class ChildHookClient(Client):
+    pass
+
+
+ChildHookClient.child_catalog_class = ChildHookCatalog
+
+_HOOK_CATALOG = {
+    "type": "Catalog",
+    "stac_version": "1.0.0",
+    "id": "forestry",
+    "description": "Forestry",
+    "links": [],
+}
+
+
+class TestChildCatalogClass:
+    def test_child_catalog_default_is_client(self) -> None:
+        io = StacApiIO()
+        client = Client("root", "root")
+
+        found = io.stac_object_from_dict(
+            deepcopy(_HOOK_CATALOG), root=client, preserve_dict=False
+        )
+
+        assert type(found) is Client
+
+    def test_child_catalog_uses_root_class(self) -> None:
+        io = StacApiIO()
+        client = ChildHookClient("root", "root")
+
+        found = io.stac_object_from_dict(
+            deepcopy(_HOOK_CATALOG), root=client, preserve_dict=False
+        )
+
+        assert type(found) is ChildHookCatalog
+
+    def test_catalog_client_class_does_not_apply_to_children(self) -> None:
+        io = StacApiIO()
+        client = CatalogHookClient("root", "root")
+
+        found = io.stac_object_from_dict(
+            deepcopy(_HOOK_CATALOG), root=client, preserve_dict=False
+        )
+
+        assert type(found) is Client
+
+    def test_child_catalog_without_root_is_client(self) -> None:
+        io = StacApiIO()
+
+        found = io.stac_object_from_dict(deepcopy(_HOOK_CATALOG), preserve_dict=False)
+
+        assert type(found) is Client
+
+    def test_get_children_uses_root_class(self, requests_mock: Mocker) -> None:
+        child_url = f"{_HOOK_ROOT}/forestry"
+        requests_mock.get(
+            _HOOK_ROOT,
+            json={
+                "type": "Catalog",
+                "id": "root",
+                "description": "root",
+                "stac_version": "1.0.0",
+                "conformsTo": ["https://api.stacspec.org/v1.0.0/collections"],
+                "links": [
+                    {"rel": "self", "href": _HOOK_ROOT, "type": "application/json"},
+                    {"rel": "root", "href": _HOOK_ROOT, "type": "application/json"},
+                    {"rel": "child", "href": child_url, "type": "application/json"},
+                ],
+            },
+        )
+        requests_mock.get(child_url, json=deepcopy(_HOOK_CATALOG))
+        client = ChildHookClient.open(_HOOK_ROOT)
+
+        children = list(client.get_children())
+
+        assert [type(child) for child in children] == [ChildHookCatalog]
+
+
+class TestCollectionSearchClass:
+    def test_search_collections_default_is_collection_client(
+        self, requests_mock: Mocker
+    ) -> None:
+        client = _hook_root(requests_mock, Client)
+
+        found = list(client.collection_search().collections())
+
+        assert [type(c) for c in found] == [CollectionClient]
+
+    def test_search_collections_uses_subclass(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, CollectionHookClient)
+
+        found = list(client.collection_search().collections())
+        pages = [page for page in client.collection_search().pages()]
+
+        assert [type(c) for c in found] == [CollectionHookCollection]
+        assert [type(c) for page in pages for c in page] == [CollectionHookCollection]
+
+    def test_collection_list_uses_subclass(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, CollectionHookClient)
+
+        collections = client.collection_search().collection_list()
+
+        assert [type(c) for c in collections] == [CollectionHookCollection]
+
+    def test_search_collections_carry_modifier(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, Client)
+
+        def modifier(obj: Modifiable) -> None:
+            pass
+
+        client.modifier = modifier
+
+        found = list(client.collection_search().collections())
+
+        assert [cast(CollectionClient, c).modifier for c in found] == [modifier]
+
+    def test_search_without_client_is_plain_collection(self) -> None:
+        search = CollectionSearch(url=_HOOK_ROOT, client=None)
+
+        found = search._result_collection(deepcopy(_HOOK_COLLECTION))
+
+        assert type(found) is pystac.Collection
