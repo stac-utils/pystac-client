@@ -288,14 +288,16 @@ class StacApiIO(DefaultStacIO):
             return result
 
         if info.object_type == pystac.STACObjectType.COLLECTION:
-            collection_client = (
-                pystac_client.collection_client.CollectionClient.from_dict(
-                    d,
-                    href=str(href),
-                    root=root,
-                    migrate=False,
-                    preserve_dict=preserve_dict,
-                )
+            collection_class = (
+                getattr(root, "collection_client_class", None)
+                or pystac_client.collection_client.CollectionClient
+            )
+            collection_client = collection_class.from_dict(
+                d,
+                href=str(href),
+                root=root,
+                migrate=False,
+                preserve_dict=preserve_dict,
             )
             collection_client._stac_io = self
             return collection_client

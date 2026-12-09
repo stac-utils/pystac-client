@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import (
     TYPE_CHECKING,
     Any,
+    ClassVar,
     cast,
 )
 
@@ -72,6 +73,11 @@ class Client(pystac.Catalog, QueryablesMixin, CatalogsMixin):
 
     _stac_io: StacApiIO | None
     _fallback_strategy: HrefLayoutStrategy = APILayoutStrategy()
+
+    collection_client_class: ClassVar["type[CollectionClient] | None"] = None
+    """The class of the collections returned by :meth:`get_collection`,
+    :meth:`get_collections`, and the collection write methods.
+    ``None`` means :class:`~pystac_client.CollectionClient`."""
 
     def __init__(
         self,
@@ -427,7 +433,7 @@ class Client(pystac.Catalog, QueryablesMixin, CatalogsMixin):
             data = self._read_json_or_none(self._collections_href(collection_id))
             if data is None:
                 return None
-            collection = CollectionClient.from_dict(
+            collection = self._collection_client_type().from_dict(
                 data, root=self, modifier=self.modifier
             )
         else:
@@ -460,7 +466,7 @@ class Client(pystac.Catalog, QueryablesMixin, CatalogsMixin):
                 if "collections" not in page:
                     raise APIError("Invalid response from /collections")
                 for col in page["collections"]:
-                    collection = CollectionClient.from_dict(
+                    collection = self._collection_client_type().from_dict(
                         col, root=self, modifier=self.modifier
                     )
                     call_modifier(self.modifier, collection)
@@ -970,8 +976,11 @@ class Client(pystac.Catalog, QueryablesMixin, CatalogsMixin):
         data = self._write(url, method, body, "Collection")
         return self._collection_from_dict(data) if data else None
 
+    def _collection_client_type(self) -> type[CollectionClient]:
+        return self.collection_client_class or CollectionClient
+
     def _collection_from_dict(self, data: dict[str, Any]) -> CollectionClient:
-        collection = CollectionClient.from_dict(
+        collection = self._collection_client_type().from_dict(
             data,
             href=self._collections_href(data["id"]),
             root=self,
