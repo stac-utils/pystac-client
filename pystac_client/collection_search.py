@@ -396,9 +396,21 @@ class CollectionSearch(BaseSearch):
         """
         for collection in self.collections_as_dicts():
             # already signed in collections_as_dicts
-            yield Collection.from_dict(
-                collection, root=self.client, preserve_dict=False
-            )
+            yield self._result_collection(collection)
+
+    def _result_collection(self, data: dict[str, Any]) -> Collection:
+        """Build a result collection from a search response entry.
+
+        The collections are the client's ``collection_client_class``, or
+        :class:`~pystac_client.CollectionClient`, and carry the search's
+        ``modifier``. Without a client they are plain :class:`pystac.Collection`
+        objects.
+        """
+        if self.client is None:
+            return Collection.from_dict(data, preserve_dict=False)
+        return self.client._collection_client_type().from_dict(
+            data, root=self.client, preserve_dict=False, modifier=self.modifier
+        )
 
     @lru_cache(1)
     def collections_as_dicts(self) -> Iterator[dict[str, Any]]:
@@ -424,9 +436,7 @@ class CollectionSearch(BaseSearch):
             for page in self.pages_as_dicts():
                 # already signed in pages_as_dicts
                 yield [
-                    Collection.from_dict(
-                        collection, preserve_dict=False, root=self.client
-                    )
+                    self._result_collection(collection)
                     for collection in page["collections"]
                 ]
 
@@ -507,10 +517,7 @@ class CollectionSearch(BaseSearch):
         # without mutating what's in the cache.
         collection_list = self.collections_as_dicts.__wrapped__(self)
         # already signed in collections_as_dicts
-        return [
-            Collection.from_dict(collection, preserve_dict=False, root=self.client)
-            for collection in collection_list
-        ]
+        return [self._result_collection(collection) for collection in collection_list]
 
     @lru_cache(1)
     def collection_list_as_dict(self) -> dict[str, Any]:

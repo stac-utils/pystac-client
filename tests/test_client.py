@@ -6,7 +6,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
 import pystac
@@ -17,6 +17,7 @@ from requests_mock import Mocker
 
 from pystac_client import CatalogClient, Client, CollectionClient
 from pystac_client._utils import Modifiable, stac_body
+from pystac_client.collection_search import CollectionSearch
 from pystac_client.conformance import ConformanceClasses
 from pystac_client.errors import ClientTypeError, IgnoredResultWarning
 from pystac_client.exceptions import APIError
@@ -1396,3 +1397,49 @@ class TestChildCatalogClass:
         children = list(client.get_children())
 
         assert [type(child) for child in children] == [ChildHookCatalog]
+
+
+class TestCollectionSearchClass:
+    def test_search_collections_default_is_collection_client(
+        self, requests_mock: Mocker
+    ) -> None:
+        client = _hook_root(requests_mock, Client)
+
+        found = list(client.collection_search().collections())
+
+        assert [type(c) for c in found] == [CollectionClient]
+
+    def test_search_collections_uses_subclass(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, CollectionHookClient)
+
+        found = list(client.collection_search().collections())
+        pages = [page for page in client.collection_search().pages()]
+
+        assert [type(c) for c in found] == [CollectionHookCollection]
+        assert [type(c) for page in pages for c in page] == [CollectionHookCollection]
+
+    def test_collection_list_uses_subclass(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, CollectionHookClient)
+
+        collections = client.collection_search().collection_list()
+
+        assert [type(c) for c in collections] == [CollectionHookCollection]
+
+    def test_search_collections_carry_modifier(self, requests_mock: Mocker) -> None:
+        client = _hook_root(requests_mock, Client)
+
+        def modifier(obj: Modifiable) -> None:
+            pass
+
+        client.modifier = modifier
+
+        found = list(client.collection_search().collections())
+
+        assert [cast(CollectionClient, c).modifier for c in found] == [modifier]
+
+    def test_search_without_client_is_plain_collection(self) -> None:
+        search = CollectionSearch(url=_HOOK_ROOT, client=None)
+
+        found = search._result_collection(deepcopy(_HOOK_COLLECTION))
+
+        assert type(found) is pystac.Collection
