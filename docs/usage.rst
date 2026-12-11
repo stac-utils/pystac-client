@@ -120,12 +120,20 @@ changes PySTAC client's understanding of what the server supports.
 Configuring retry behavior
 --------------------------
 
-By default, **pystac-client** will retry requests that fail DNS lookup or have timeouts.
-If you'd like to configure this behavior, e.g. to retry on some ``50x`` responses, you can configure the StacApiIO's session:
+By default, **pystac-client** configures ``StacApiIO(max_retries=5)``, which retries
+connection errors (including DNS lookup failures and connection timeouts) and read
+timeouts on idempotent HTTP methods (such as ``GET``). Because ``urllib3`` does not
+retry ``POST`` read timeouts or HTTP ``50x`` error responses by default — and
+``Client.search()`` defaults to ``POST`` — pass a :class:`urllib3.Retry` instance
+with ``status_forcelist`` and ``allowed_methods=None`` if you want to retry those
+as well. Both ``max_retries`` and ``timeout`` apply to every request made by the
+``Client``, including ``search()`` and subsequent page fetches such as
+``item_collection()``. If you configure ``timeout`` on a custom ``StacApiIO``
+instance, it is preserved by ``Client.open()`` unless overridden via the ``timeout``
+argument to ``Client.open()``:
 
 .. code-block:: python
 
-    from requests.adapters import HTTPAdapter
     from urllib3 import Retry
 
     from pystac_client import Client
@@ -134,7 +142,7 @@ If you'd like to configure this behavior, e.g. to retry on some ``50x`` response
     retry = Retry(
         total=5, backoff_factor=1, status_forcelist=[502, 503, 504], allowed_methods=None
     )
-    stac_api_io = StacApiIO(max_retries=retry)
+    stac_api_io = StacApiIO(max_retries=retry, timeout=60)
     client = Client.open(
         "https://planetarycomputer.microsoft.com/api/stac/v1", stac_io=stac_api_io
     )

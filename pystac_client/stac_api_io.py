@@ -70,8 +70,13 @@ class StacApiIO(DefaultStacIO):
               defined by `Requests
               <https://requests.readthedocs.io/en/latest/api/#main-interface>`__.
             max_retries: The number of times to retry requests or an
-              ``urllib3.utils.Retry`` instance for more advanced retry configurations.
-              Set to ``None`` to disable retries.
+              ``urllib3.Retry`` instance for more advanced retry configurations.
+              When an integer is given, ``urllib3`` retries connection errors and
+              read timeouts on idempotent HTTP methods (such as ``GET``), but not
+              read timeouts on ``POST`` requests or HTTP status codes. Pass a
+              ``urllib3.Retry`` instance (e.g. with ``status_forcelist`` and
+              ``allowed_methods=None``) to retry those as well. Set to ``None``
+              to disable retries.
 
         Return:
             StacApiIO : StacApiIO instance
@@ -93,7 +98,8 @@ class StacApiIO(DefaultStacIO):
         if max_retries:
             self.session.mount("http://", HTTPAdapter(max_retries=max_retries))
             self.session.mount("https://", HTTPAdapter(max_retries=max_retries))
-        self.timeout = timeout
+        self._req_modifier: Callable[[Request], Request | None] | None = None
+        self.timeout: Timeout | None = None
         self.update(
             headers=headers,
             parameters=parameters,
@@ -108,7 +114,10 @@ class StacApiIO(DefaultStacIO):
         request_modifier: Callable[[Request], Request | None] | None = None,
         timeout: Timeout | None = None,
     ) -> None:
-        """Updates this StacApi's headers, parameters, and/or request_modifer.
+        """Updates this StacApiIO's headers, parameters, request_modifier, and/or
+        timeout.
+
+        Arguments left as ``None`` preserve the existing values on this instance.
 
         Args:
             headers : Optional dictionary of headers to include in all requests
@@ -124,8 +133,10 @@ class StacApiIO(DefaultStacIO):
         """
         self.session.headers.update(headers or {})
         self.session.params.update(parameters or {})  # type: ignore
-        self._req_modifier = request_modifier
-        self.timeout = timeout
+        if request_modifier is not None:
+            self._req_modifier = request_modifier
+        if timeout is not None:
+            self.timeout = timeout
 
     def read_text(self, source: pystac.link.HREF, *args: Any, **kwargs: Any) -> str:
         """Read text from the given URI.
