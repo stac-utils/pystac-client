@@ -159,13 +159,18 @@ class Client(pystac.Catalog, QueryablesMixin):
 
                 If the callable returns a `requests.Request`, that will be used.
                 Alternately, the callable may simply modify the provided request object
-                and return `None`.
+                and return `None`. If a custom ``stac_io`` is also provided, passing
+                ``request_modifier`` overrides the modifier on ``stac_io``, while
+                omitting it preserves ``stac_io``'s modifier.
             stac_io: A `StacApiIO` object to use for I/O requests. Generally, leave
                 this to the default. However in cases where customized I/O processing
                 is required, a custom instance can be provided here.
             timeout: Optional float or (float, float) tuple following the semantics
               defined by `Requests
               <https://requests.readthedocs.io/en/latest/api/#main-interface>`__.
+              If a custom ``stac_io`` is also provided, passing ``timeout`` overrides
+              the timeout on ``stac_io``, while omitting it preserves ``stac_io``'s
+              timeout.
 
         Return:
             catalog : A :class:`Client` instance for this Catalog/API

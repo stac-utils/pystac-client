@@ -12,6 +12,7 @@ import pystac
 import pytest
 from dateutil.tz import tzutc
 from pystac import MediaType
+from requests import Request
 from requests_mock import Mocker
 
 from pystac_client import Client, CollectionClient
@@ -436,6 +437,57 @@ class TestAPI:
         _ = Client.open(
             STAC_URLS["PLANETARY-COMPUTER"], headers={"shred": "gnar"}, stac_io=stac_io
         )
+
+    def test_timeout_and_request_modifier_preserved_with_custom_stac_io(
+        self, requests_mock: Mocker
+    ) -> None:
+        pc_root_dict = read_data_file("planetary-computer-root.json", parse_json=True)
+        requests_mock.get(
+            STAC_URLS["PLANETARY-COMPUTER"],
+            status_code=200,
+            json=pc_root_dict,
+            request_headers={"x-mod": "from-stac-io"},
+        )
+
+        def add_header(request: Request) -> Request:
+            request.headers["x-mod"] = "from-stac-io"
+            return request
+
+        stac_io = StacApiIO(timeout=60, request_modifier=add_header)
+        client = Client.open(STAC_URLS["PLANETARY-COMPUTER"], stac_io=stac_io)
+        assert client._stac_io is stac_io
+        assert client._stac_io.timeout == 60
+        assert client._stac_io._req_modifier is add_header
+
+    def test_timeout_and_request_modifier_overridden_with_custom_stac_io(
+        self, requests_mock: Mocker
+    ) -> None:
+        pc_root_dict = read_data_file("planetary-computer-root.json", parse_json=True)
+        requests_mock.get(
+            STAC_URLS["PLANETARY-COMPUTER"],
+            status_code=200,
+            json=pc_root_dict,
+            request_headers={"x-mod": "from-open"},
+        )
+
+        def stac_io_modifier(request: Request) -> Request:
+            request.headers["x-mod"] = "from-stac-io"
+            return request
+
+        def open_modifier(request: Request) -> Request:
+            request.headers["x-mod"] = "from-open"
+            return request
+
+        stac_io = StacApiIO(timeout=60, request_modifier=stac_io_modifier)
+        client = Client.open(
+            STAC_URLS["PLANETARY-COMPUTER"],
+            stac_io=stac_io,
+            timeout=15,
+            request_modifier=open_modifier,
+        )
+        assert client._stac_io is stac_io
+        assert client._stac_io.timeout == 15
+        assert client._stac_io._req_modifier is open_modifier
 
 
 class TestAPISearch:

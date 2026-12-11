@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 import pystac
 import pytest
 from pytest import MonkeyPatch
+from requests import Request
 from requests_mock.mocker import Mocker
 
 from pystac_client.exceptions import APIError
@@ -342,3 +343,29 @@ def test_request_delete(requests_mock: Mocker) -> None:
     request = requests_mock.request_history[-1]
     assert request.method == "DELETE"
     assert request.body is None
+
+
+def test_update_preserves_unset_fields() -> None:
+    def mod_one(request: Request) -> Request:
+        return request
+
+    def mod_two(request: Request) -> Request:
+        return request
+
+    stac_api_io = StacApiIO(
+        headers={"x-first": "1"},
+        parameters={"a": "1"},
+        request_modifier=mod_one,
+        timeout=60,
+    )
+
+    stac_api_io.update(headers={"x-second": "2"}, parameters={"b": "2"})
+    assert stac_api_io.session.headers["x-first"] == "1"
+    assert stac_api_io.session.headers["x-second"] == "2"
+    assert stac_api_io.session.params == {"a": "1", "b": "2"}
+    assert stac_api_io._req_modifier is mod_one
+    assert stac_api_io.timeout == 60
+
+    stac_api_io.update(request_modifier=mod_two, timeout=15)
+    assert stac_api_io._req_modifier is mod_two
+    assert stac_api_io.timeout == 15
