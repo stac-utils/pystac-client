@@ -208,7 +208,7 @@ class StacApiIO(DefaultStacIO):
         try:
             modified = self._req_modifier(request) if self._req_modifier else None
             prepped = self.session.prepare_request(modified or request)
-            msg = f"{prepped.method} {prepped.url} Headers: {prepped.headers}"
+            msg = f"{prepped.method} {prepped.url}"
             if method in _BODY_METHODS:
                 msg += f" Payload: {json.dumps(request.json)}"
             if self.timeout is not None:
