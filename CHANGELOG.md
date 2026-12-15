@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Fixed
 
-- Omit request headers from `StacApiIO` debug logs to avoid exposing access tokens and other credentials ([#965](https://github.com/stac-utils/pystac-client/issues/965)).
+- Omit request headers from `StacApiIO` debug logs to avoid exposing access tokens and other credentials ([#966](https://github.com/stac-utils/pystac-client/pull/966)).
 
 - Fix sqlite3 in memory DB usage in ``pystac_cliner/free_text.py``.
   The DB connection was not properly closed ([950](https://github.com/stac-utils/pystac-client/pull/950)).
