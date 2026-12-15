@@ -1,3 +1,4 @@
+import logging
 import typing
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -342,3 +343,52 @@ def test_request_delete(requests_mock: Mocker) -> None:
     request = requests_mock.request_history[-1]
     assert request.method == "DELETE"
     assert request.body is None
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+@pytest.mark.parametrize("status_code", [200, 403])
+def test_request_debug_logging_omits_headers(
+    method: str,
+    status_code: int,
+    requests_mock: Mocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Credentials reach the request, but never its debug message."""
+    url = "https://example.test/search"
+    session_headers = {
+        "Authorization": "Bearer session-secret",
+        "Cookie": "session=cookie-secret",
+    }
+    request_headers = {"X-API-Key": "request-secret"}
+
+    def modifier(request: typing.Any) -> None:
+        request.headers["X-Custom-Token"] = "modifier-secret"
+
+    stac_io = StacApiIO(headers=session_headers, request_modifier=modifier, timeout=7)
+    requests_mock.register_uri(method, url, status_code=status_code, json={})
+    with caplog.at_level(logging.DEBUG, logger="pystac_client.stac_api_io"):
+        if status_code == 200:
+            assert (
+                stac_io.request(
+                    url, method=method, headers=request_headers, parameters={"limit": 1}
+                )
+                == "{}"
+            )
+        else:
+            with pytest.raises(APIError):
+                stac_io.request(
+                    url, method=method, headers=request_headers, parameters={"limit": 1}
+                )
+
+    sent = requests_mock.request_history[0]
+    for name, value in {
+        **session_headers,
+        **request_headers,
+        "X-Custom-Token": "modifier-secret",
+    }.items():
+        assert sent.headers[name] == value
+        assert value not in caplog.text
+    assert f"{method} {url}" in caplog.text
+    assert "Timeout: 7" in caplog.text
+    if method == "POST":
+        assert 'Payload: {"limit": 1}' in caplog.text
