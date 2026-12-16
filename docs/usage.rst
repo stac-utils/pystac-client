@@ -226,6 +226,75 @@ creating your :class:`Client<pystac_client.Client>`.
     >>> stac_api_io.session.verify = "/path/to/certfile"
     >>> client = Client.open("https://planetarycomputer.microsoft.com/api/stac/v1", stac_io=stac_api_io)
 
+Troubleshooting HTTPS/HTTP redirect issues
+------------------------------------------
+
+By default, :meth:`~pystac_client.Client.search` sends ``POST`` requests to the URL
+advertised in the catalog's ``"search"`` link, and
+:class:`~pystac_client.stac_api_io.StacApiIO` uses a :class:`requests.Session` with
+automatic redirect following enabled. If a STAC API accessed over ``https://`` returns
+link relations whose ``href`` values still use ``http://`` (for example, in the root
+catalog's ``"search"`` link or in ``"next"`` pagination links), ``requests`` sends the
+``POST`` request to the ``http://`` URL. When the server responds with an HTTP ``301``,
+``302``, or ``303`` redirect from ``http://`` to ``https://``, ``requests`` changes the
+redirected request method from ``POST`` to ``GET`` without moving the JSON request body
+into ``GET`` query parameters. The resulting ``GET /search`` request runs without any
+filter parameters and can return unfiltered items from the catalog.
+
+To identify whether this redirect behavior is occurring:
+
+* Enable ``DEBUG`` logging on the ``pystac_client.stac_api_io`` logger to inspect the
+  request method and URL logged before each request is sent.
+* Inspect the link ``href`` values on the opened catalog (for example via
+  ``client.get_links("search")``) to verify that returned link schemes match the
+  ``https://`` root URL.
+
+Possible fixes and workarounds include:
+
+* **Fix server link relations**: Update the STAC API so all returned link ``href``
+  values match the ``https://`` scheme of the requested URL, or configure redirects to
+  return HTTP ``307`` or ``308`` so ``POST`` methods and bodies are preserved.
+* **Disable automatic redirects**: Set ``max_redirects = 0`` on the ``StacApiIO``
+  session so any redirect raises an :class:`~pystac_client.exceptions.APIError` instead
+  of silently downgrading ``POST`` to ``GET``:
+
+  .. code-block:: python
+
+      from pystac_client import Client
+      from pystac_client.stac_api_io import StacApiIO
+
+      stac_api_io = StacApiIO()
+      stac_api_io.session.max_redirects = 0
+      client = Client.open(
+          "https://example.com/stac/v1",
+          stac_io=stac_api_io,
+      )
+
+* **Rewrite HTTP URLs with a request modifier**: Use ``request_modifier`` to upgrade
+  ``http://`` request URLs to ``https://`` before sending the request:
+
+  .. code-block:: python
+
+      from requests import Request
+
+      from pystac_client import Client
+
+
+      def force_https(request: Request) -> Request:
+          if request.url.startswith("http://"):
+              request.url = request.url.replace("http://", "https://", 1)
+          return request
+
+
+      client = Client.open(
+          "https://example.com/stac/v1",
+          request_modifier=force_https,
+      )
+
+* **Use GET search requests**: Pass ``method="GET"`` to
+  :meth:`~pystac_client.Client.search` if the server supports ``GET /search`` so filter
+  parameters are sent in the query string.
+
 CollectionClient
 ++++++++++++++++
 
