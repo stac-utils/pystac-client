@@ -169,9 +169,11 @@ object in-place and returns no result. A warning is emitted if your
 ``modifier`` returns a non-None result that is not the same object as the
 input.
 
-Here's an example of creating your own modifier.
-Because :py:class:`~pystac_client.Modifiable` is a union, the modifier function must handle a few different types of input objects, and care must be taken to ensure that you are modifying the input object (rather than a copy).
-Simplifying this interface is a space for future improvement.
+Here is an example of creating your own modifier.
+Because :py:class:`~pystac_client.Modifiable` is a union, the modifier function must
+handle :class:`pystac.Item`, :class:`pystac.Collection`,
+:class:`pystac.ItemCollection`, and STAC :class:`dict` objects, mutating the input
+object in place and returning ``None``.
 
 .. code-block:: python
 
@@ -182,24 +184,31 @@ Simplifying this interface is a space for future improvement.
     from pystac_client import Client, Modifiable
 
 
+    def _append_query(href: str, query: str) -> str:
+        url = urllib.parse.urlparse(href)
+        if not url.query:
+            return urllib.parse.urlunparse(url._replace(query=query))
+        return href
+
+
     def modifier(modifiable: Modifiable) -> None:
-        if isinstance(modifiable, dict):
-            if modifiable["type"] == "FeatureCollection":
-                new_features = list()
-                for item_dict in modifiable["features"]:
+        if isinstance(modifiable, pystac.ItemCollection):
+            for item in modifiable.items:
+                modifier(item)
+        elif isinstance(modifiable, (pystac.Item, pystac.Collection)):
+            for asset in modifiable.assets.values():
+                asset.href = _append_query(asset.href, "foo=bar")
+        elif isinstance(modifiable, dict):
+            if modifiable.get("type") == "FeatureCollection":
+                for item_dict in modifiable.get("features", []):
                     modifier(item_dict)
-                    new_features.append(item_dict)
-                modifiable["features"] = new_features
+            elif "collections" in modifiable:
+                for collection_dict in modifiable["collections"]:
+                    modifier(collection_dict)
             else:
-                stac_object = pystac.read_dict(modifiable)
-                modifier(stac_object)
-                modifiable.update(stac_object.to_dict())
-        else:
-            for key, asset in modifiable.assets.items():
-                url = urllib.parse.urlparse(asset.href)
-                if not url.query:
-                    asset.href = urllib.parse.urlunparse(url._replace(query="foo=bar"))
-                    modifiable.assets[key] = asset
+                for asset_dict in modifiable.get("assets", {}).values():
+                    if "href" in asset_dict:
+                        asset_dict["href"] = _append_query(asset_dict["href"], "foo=bar")
 
 
     client = Client.open(
@@ -209,6 +218,63 @@ Simplifying this interface is a space for future improvement.
     item = next(item_search.items())
     asset = item.assets["red"]
     assert urllib.parse.urlparse(asset.href).query == "foo=bar"
+
+When reading static STAC JSON files stored in private object storage (such as a
+private Azure Blob Storage container protected by a SAS token), ``modifier`` alone is
+not sufficient because ``modifier`` only transforms STAC objects after they are
+fetched. In that case, pass both ``request_modifier`` (to authenticate outgoing HTTP
+requests for ``catalog.json``, ``collection.json``, and ``item.json``) and
+``modifier`` (to sign asset HREFs on the returned STAC objects):
+
+.. code-block:: python
+
+    import urllib.parse
+
+    import pystac
+    from requests import Request
+
+    from pystac_client import Client, Modifiable
+
+    STORAGE_HOST = "myaccount.blob.core.windows.net"
+    SAS_TOKEN = "sv=...&sig=..."
+
+
+    def _sign_url(href: str) -> str:
+        url = urllib.parse.urlparse(href)
+        if url.netloc == STORAGE_HOST and not url.query:
+            return urllib.parse.urlunparse(url._replace(query=SAS_TOKEN))
+        return href
+
+
+    def sign_request(request: Request) -> None:
+        request.url = _sign_url(request.url)
+
+
+    def sign_stac_object(modifiable: Modifiable) -> None:
+        if isinstance(modifiable, pystac.ItemCollection):
+            for item in modifiable.items:
+                sign_stac_object(item)
+        elif isinstance(modifiable, (pystac.Item, pystac.Collection)):
+            for asset in modifiable.assets.values():
+                asset.href = _sign_url(asset.href)
+        elif isinstance(modifiable, dict):
+            if modifiable.get("type") == "FeatureCollection":
+                for item_dict in modifiable.get("features", []):
+                    sign_stac_object(item_dict)
+            elif "collections" in modifiable:
+                for collection_dict in modifiable["collections"]:
+                    sign_stac_object(collection_dict)
+            else:
+                for asset_dict in modifiable.get("assets", {}).values():
+                    if "href" in asset_dict:
+                        asset_dict["href"] = _sign_url(asset_dict["href"])
+
+
+    catalog = Client.open(
+        f"https://{STORAGE_HOST}/my-container/catalog.json",
+        modifier=sign_stac_object,
+        request_modifier=sign_request,
+    )
 
 
 Using custom certificates
