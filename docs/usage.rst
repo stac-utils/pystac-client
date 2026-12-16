@@ -211,6 +211,57 @@ Simplifying this interface is a space for future improvement.
     assert urllib.parse.urlparse(asset.href).query == "foo=bar"
 
 
+Modifying outgoing requests
+---------------------------
+
+``pystac-client`` also provides a ``request_modifier`` parameter on
+:meth:`Client.open <pystac_client.Client.open>` and
+:class:`~pystac_client.stac_api_io.StacApiIO` that transforms each outgoing
+:class:`requests.Request` before it is prepared and sent. The callable receives a
+``requests.Request`` instance and may mutate it in place (returning ``None``) or
+return a new or modified ``requests.Request`` instance.
+
+Use ``request_modifier`` when request parameters or headers must be computed at
+request time, such as refreshing expiring bearer tokens or signing requests. Unlike
+static ``headers`` passed once to ``Client.open``, ``request_modifier`` executes on
+every HTTP request made by the client (including catalog traversal, searches,
+pagination, and transactions):
+
+.. code-block:: python
+
+    import time
+
+    from requests import Request
+
+    from pystac_client import Client
+
+
+    class TokenManager:
+        def __init__(self) -> None:
+            self._token: str | None = None
+            self._expires_at: float = 0.0
+
+        def get_token(self) -> str:
+            if self._token is None or time.time() >= self._expires_at - 60:
+                self._token, self._expires_at = fetch_new_token()
+            return self._token
+
+
+    token_manager = TokenManager()
+
+
+    def add_bearer_token(request: Request) -> None:
+        request.headers["Authorization"] = f"Bearer {token_manager.get_token()}"
+
+
+    client = Client.open(
+        "https://stac.example.com/v1",
+        request_modifier=add_bearer_token,
+    )
+
+See the :doc:`Authentication tutorial <tutorials/authentication>` for additional
+examples using ``request_modifier`` with Azure credentials and AWS SigV4.
+
 Using custom certificates
 -------------------------
 

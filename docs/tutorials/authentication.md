@@ -25,7 +25,50 @@ client = pystac_client.Client.open(
 
 ## Token auth
 
-Providing a authentication token can be accomplished using the same mechanism as described above for [basic auth](#basic-auth). Simply provide the token in the `Authorization` header to the client in the same manner.
+Providing an authentication token can be accomplished using the same mechanism as described above for [basic auth](#basic-auth). Simply provide the token in the `Authorization` header to the client in the same manner.
+
+### Refreshing expiring tokens
+
+Static values passed to `headers` cannot refresh after the client is created. When working with short-lived or expiring bearer tokens (such as OAuth or Microsoft Entra ID tokens), use the `request_modifier` parameter on `Client.open` or `StacApiIO`. The `request_modifier` callable runs before every outgoing HTTP request, allowing you to refresh the token when needed and set the `Authorization` header dynamically:
+
+```python
+import os
+import time
+
+from azure.core.credentials import AccessToken
+from azure.identity import DefaultAzureCredential
+from requests import Request
+
+import pystac_client
+
+
+class TokenProvider:
+    def __init__(self, scope: str) -> None:
+        self.scope = scope
+        self._credential = DefaultAzureCredential()
+        self._token: AccessToken | None = None
+
+    def get_token(self) -> str:
+        if self._token is None or self._token.expires_on < time.time() + 60:
+            self._token = self._credential.get_token(self.scope)
+        return self._token.token
+
+
+token_provider = TokenProvider(os.environ["STAC_API_SCOPE"])
+
+
+def add_auth_header(request: Request) -> Request:
+    request.headers["Authorization"] = f"Bearer {token_provider.get_token()}"
+    return request
+
+
+client = pystac_client.Client.open(
+    url="https://stac.example.com/v1",
+    request_modifier=add_auth_header,
+)
+```
+
+Note that `request_modifier` may either return the modified `requests.Request` or mutate `request` in place and return `None`.
 
 ## AWS SigV4
 
