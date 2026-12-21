@@ -75,6 +75,10 @@ def _extent_matches(
         temporal_interval_str.split("/") if temporal_interval_str else []
     )
 
+    # A single instant is an interval with the same start and end.
+    if len(search_temporal_interval) == 1:
+        search_temporal_interval.append(search_temporal_interval[0])
+
     # replace .. in open intervals with actual strings
     if search_temporal_interval:
         if search_temporal_interval[0] == "..":
