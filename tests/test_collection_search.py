@@ -8,6 +8,7 @@ import pytest
 import requests
 from dateutil.tz import tzutc
 from pytest_benchmark.fixture import BenchmarkFixture
+from requests_mock import Mocker
 
 from pystac_client.client import Client
 from pystac_client.collection_search import (
@@ -311,6 +312,30 @@ class TestCollectionSearch:
                 )
                 for collection_temporal_interval in collection.extent.temporal.intervals
             ), f"{collection.id} failed check"
+
+    @pytest.mark.parametrize(
+        ("instant", "matches"),
+        [
+            ("2000-03-04T11:59:59Z", False),
+            ("2000-03-04T12:00:00Z", True),
+            (datetime(2004, 1, 1, tzinfo=tzutc()), True),
+            ("2006-12-31T12:00:01Z", False),
+        ],
+    )
+    def test_client_side_datetime_instant(
+        self, requests_mock: Mocker, instant: str | datetime, matches: bool
+    ) -> None:
+        collection = read_data_file(
+            "planetary-computer-aster-l1t-collection.json", parse_json=True
+        )
+        requests_mock.get(COLLECTION_SEARCH_URL, json={"collections": [collection]})
+        search = CollectionSearch(
+            url=COLLECTION_SEARCH_URL,
+            collection_search_extension_enabled=False,
+            datetime=instant,
+        )
+
+        assert list(search.collections_as_dicts()) == ([collection] if matches else [])
 
     def test_client_side_extra_args(self) -> None:
         with pytest.raises(ValueError):
