@@ -8,6 +8,7 @@ import pytest
 import requests
 from dateutil.tz import tzutc
 from pytest_benchmark.fixture import BenchmarkFixture
+from requests_mock import Mocker
 
 from pystac_client.client import Client
 from pystac_client.collection_search import (
@@ -397,3 +398,15 @@ def test_invalid_collection() -> None:
     data = json.loads(read_data_file("invalid-collection.json"))
     with pytest.warns(PystacClientWarning):
         collection_matches(data)
+
+
+def test_collections_can_be_iterated_twice(requests_mock: Mocker) -> None:
+    collection = read_data_file(
+        "planetary-computer-aster-l1t-collection.json", parse_json=True
+    )
+    requests_mock.get(COLLECTION_SEARCH_URL, json={"collections": [collection]})
+    search = CollectionSearch(url=COLLECTION_SEARCH_URL)
+
+    assert list(search.collections_as_dicts()) == [collection]
+    assert list(search.collections_as_dicts()) == [collection]
+    assert [c.id for c in search.collections()] == [collection["id"]]

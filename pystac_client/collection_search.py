@@ -400,7 +400,6 @@ class CollectionSearch(BaseSearch):
                 collection, root=self.client, preserve_dict=False
             )
 
-    @lru_cache(1)
     def collections_as_dicts(self) -> Iterator[dict[str, Any]]:
         """Iterator that yields :class:`dict` instances for each collection matching
         the given search parameters.
@@ -503,9 +502,7 @@ class CollectionSearch(BaseSearch):
         Return:
             List[Collection]: The list of collections
         """
-        # Bypass the cache here, so that we can pass __preserve_dict__
-        # without mutating what's in the cache.
-        collection_list = self.collections_as_dicts.__wrapped__(self)
+        collection_list = self.collections_as_dicts()
         # already signed in collections_as_dicts
         return [
             Collection.from_dict(collection, preserve_dict=False, root=self.client)
