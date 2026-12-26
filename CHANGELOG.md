@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- Use the current Landsat collection in the CQL2 tutorial so its searches return features ([#972](https://github.com/stac-utils/pystac-client/pull/972)).
 - Fix sqlite3 in memory DB usage in ``pystac_cliner/free_text.py``.
   The DB connection was not properly closed ([950](https://github.com/stac-utils/pystac-client/pull/950)).
 
