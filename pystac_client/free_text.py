@@ -32,10 +32,16 @@ def parse_query_for_sqlite(q: str) -> str:
             token = token[1:].strip()
         elif token.startswith("-"):
             operator, token = "NOT ", token[1:].strip()
+        if not token:  # a lone "+" or "-" has no term to apply to
+            tokens[i] = ""
+            continue
+
+        # only a complete "..." phrase may stay as it is
+        phrase = len(token) > 1 and token.startswith('"') and token.endswith('"')
 
         # fts5 only accepts letters, digits, "_" and a trailing "*" unquoted
         if any(char in token for char in special_chars) or (
-            token and '"' not in token and not re.fullmatch(r"\w+\*?", token)
+            not phrase and not re.fullmatch(r"\w+\*?", token)
         ):
             # Escape any existing double quotes in the token
             escaped_token = token.replace('"', '""')
@@ -43,7 +49,7 @@ def parse_query_for_sqlite(q: str) -> str:
 
         tokens[i] = operator + token
 
-    return " ".join(tokens)
+    return " ".join(token for token in tokens if token)
 
 
 def sqlite_text_search(q: str, text_fields: dict[str, str]) -> bool:
