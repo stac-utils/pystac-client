@@ -58,7 +58,11 @@ def bboxes_overlap(bbox1: BBox, bbox2: BBox) -> bool:
     xmin1, ymin1, xmax1, ymax1 = _horizontal_bbox(bbox1)
     xmin2, ymin2, xmax2, ymax2 = _horizontal_bbox(bbox2)
 
-    return xmin1 <= xmax2 and xmin2 <= xmax1 and ymin1 <= ymax2 and ymin2 <= ymax1
+    horizontal = xmin1 <= xmax2 and xmin2 <= xmax1 and ymin1 <= ymax2 and ymin2 <= ymax1
+    if len(bbox1) == 6 and len(bbox2) == 6:
+        # both boxes have elevation, so they must also overlap in z
+        return horizontal and bbox1[2] <= bbox2[5] and bbox2[2] <= bbox1[5]
+    return horizontal
 
 
 def _extent_matches(
