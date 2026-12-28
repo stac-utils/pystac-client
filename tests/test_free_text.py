@@ -1,4 +1,7 @@
+import pytest
+
 from pystac_client.free_text import (
+    parse_query_for_sqlite,
     sqlite_text_search,
 )
 
@@ -106,3 +109,29 @@ def test_sqlite_partial_match() -> None:
     assert not sqlite_text_search(query, {"description": "climatology"})
     assert not sqlite_text_search(query, {"description": "climate"})
     assert not sqlite_text_search(query, {"description": "climbing"})
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["O'Brien", "v1.0", "land/water", "water?", "+sentinel-2", "climat* v1.0"],
+)
+def test_sqlite_punctuation(query: str) -> None:
+    text = "O'Brien's climate sentinel-2 land/water v1.0 water?"
+    assert sqlite_text_search(query, {"description": text})
+    assert not sqlite_text_search(query, {"description": "No match here"})
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("climate -", "climate"),
+        ("climate +", "climate"),
+        ('climate "model', 'climate """model"'),
+    ],
+)
+def test_parse_query_dangling_operator_and_unclosed_quote(
+    query: str, expected: str
+) -> None:
+    assert parse_query_for_sqlite(query) == expected
+    assert sqlite_text_search(query, {"description": "a climate model"})
+    assert not sqlite_text_search(query, {"description": "No match here"})

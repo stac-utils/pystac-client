@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - Fix sqlite3 in memory DB usage in ``pystac_cliner/free_text.py``.
   The DB connection was not properly closed ([950](https://github.com/stac-utils/pystac-client/pull/950)).
+- Client-side free-text search raised `sqlite3.OperationalError` for terms with characters such as `'`, `.`, `/` or `?`, and for `+` terms containing `-`.
 
 ## [v0.9.1] - 2026-10-20
 

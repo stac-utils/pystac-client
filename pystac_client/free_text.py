@@ -21,18 +21,35 @@ def parse_query_for_sqlite(q: str) -> str:
     special_chars = set("-@&:^~<>=")
 
     for i, token in enumerate(tokens):
-        if token.startswith("+"):
-            tokens[i] = token[1:].strip()
-        elif token.startswith("-"):
-            tokens[i] = "NOT " + token[1:].strip()
-        elif token == ",":
+        if token == ",":
             tokens[i] = "OR"
-        elif any(char in token for char in special_chars):
+            continue
+        if token in ("(", ")"):
+            continue
+
+        operator = ""
+        if token.startswith("+"):
+            token = token[1:].strip()
+        elif token.startswith("-"):
+            operator, token = "NOT ", token[1:].strip()
+        if not token:  # a lone "+" or "-" has no term to apply to
+            tokens[i] = ""
+            continue
+
+        # only a complete "..." phrase may stay as it is
+        phrase = len(token) > 1 and token.startswith('"') and token.endswith('"')
+
+        # fts5 only accepts letters, digits, "_" and a trailing "*" unquoted
+        if any(char in token for char in special_chars) or (
+            not phrase and not re.fullmatch(r"\w+\*?", token)
+        ):
             # Escape any existing double quotes in the token
             escaped_token = token.replace('"', '""')
-            tokens[i] = f'"{escaped_token}"'
+            token = f'"{escaped_token}"'
 
-    return " ".join(tokens)
+        tokens[i] = operator + token
+
+    return " ".join(token for token in tokens if token)
 
 
 def sqlite_text_search(q: str, text_fields: dict[str, str]) -> bool:
@@ -64,10 +81,11 @@ def sqlite_text_search(q: str, text_fields: dict[str, str]) -> bool:
         conn.commit()
 
         cursor.execute(
-            f"""
+            """
         SELECT COUNT(*)
-        FROM collections WHERE collections MATCH '{parse_query_for_sqlite(q)}';
-        """
+        FROM collections WHERE collections MATCH ?;
+        """,
+            (parse_query_for_sqlite(q),),
         )
 
         return bool(cursor.fetchone()[0])
