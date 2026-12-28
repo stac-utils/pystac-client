@@ -397,3 +397,20 @@ def test_invalid_collection() -> None:
     data = json.loads(read_data_file("invalid-collection.json"))
     with pytest.warns(PystacClientWarning):
         collection_matches(data)
+
+
+@pytest.mark.parametrize(
+    ("bbox1", "bbox2", "overlap"),
+    [
+        ((0, 0, 1, 1), (0, 0, -10, 1, 1, 10), True),
+        ((0, 0, -10, 1, 1, 10), (0, 0, 1, 1), True),
+        ((2, 2, 3, 3), (0, 0, -10, 1, 1, 10), False),
+        ((0, 0, 0, 1, 1, 100), (0, 0, 50, 1, 1, 150), True),
+        ((0, 0, 5000, 1, 1, 6000), (0, 0, 0, 1, 1, 100), False),
+        ((0, 0, 0, 1, 1, 100), (0, 0, 5000, 1, 1, 6000), False),
+    ],
+)
+def test_bboxes_overlap_3d(
+    bbox1: tuple[float, ...], bbox2: tuple[float, ...], overlap: bool
+) -> None:
+    assert bboxes_overlap(bbox1, bbox2) is overlap
