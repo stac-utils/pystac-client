@@ -9,7 +9,7 @@ from typing import (
     Optional,
     Union,
 )
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import pystac
 from pystac.link import Link
@@ -313,7 +313,8 @@ class StacApiIO(DefaultStacIO):
         parameters: dict[str, Any] | None = None,
     ) -> Iterator[dict[str, Any]]:
         """Iterator that yields dictionaries for each page at a STAC paging
-        endpoint, e.g., /collections, /search
+        endpoint, e.g., /collections, /search. Relative next links are resolved
+        against the URL requested for the page containing the link.
 
         Return:
             Dict[str, Any] : JSON content from a single page
@@ -327,7 +328,13 @@ class StacApiIO(DefaultStacIO):
             (link for link in page.get("links", []) if link["rel"] == "next"), None
         )
         while next_link:
-            link = Link.from_dict(next_link)
+            href = next_link["href"]
+            # An empty reference or fragment would request the same page again.
+            if not href or href.partition("#")[0].strip() in ("", "?"):
+                raise APIError("Missing URL in next page link")
+            # Keep the original link intact on the page already yielded to the caller.
+            url = urljoin(url, href)
+            link = Link.from_dict({**next_link, "href": url})
             page = self.read_json(link, parameters=parameters)
             if not (page.get("features") or page.get("collections")):
                 return None
