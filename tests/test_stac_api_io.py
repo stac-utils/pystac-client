@@ -150,6 +150,75 @@ class TestSTAC_IOOverride:
             data = file.read()
         assert data == "Hi there!"
 
+    @pytest.mark.parametrize("attribute", ["features", "collections"])
+    @pytest.mark.parametrize(
+        ("href", "second_url"),
+        [
+            ("pages/2", "https://example.com/stac/pages/2"),
+            ("/pages/2", "https://example.com/pages/2"),
+            ("https://other.test/pages/2", "https://other.test/pages/2"),
+        ],
+    )
+    def test_relative_next_links(
+        self, requests_mock: Mocker, attribute: str, href: str, second_url: str
+    ) -> None:
+        url = "https://example.com/stac/search"
+        cursor = "?token=a%2Fb"
+        requests_mock.get(
+            url,
+            complete_qs=True,
+            json={attribute: [{"id": "a"}], "links": [{"rel": "next", "href": href}]},
+        )
+        requests_mock.get(
+            second_url,
+            complete_qs=True,
+            json={attribute: [{"id": "b"}], "links": [{"rel": "next", "href": cursor}]},
+        )
+        requests_mock.get(second_url + cursor, json={attribute: [{"id": "c"}]})
+
+        pages = list(StacApiIO().get_pages(url))
+
+        assert [p[attribute][0]["id"] for p in pages] == ["a", "b", "c"]
+        assert [p["links"][0]["href"] for p in pages[:2]] == [href, cursor]
+        assert [r.url for r in requests_mock.request_history] == [
+            url,
+            second_url,
+            second_url + cursor,
+        ]
+
+    def test_relative_post_next_link(self, requests_mock: Mocker) -> None:
+        url = "https://example.com/stac/v1/search"
+        link = {
+            "rel": "next",
+            "href": "../next",
+            "method": "POST",
+            "merge": True,
+            "body": {"token": "two"},
+            "headers": {"X-Page": "2"},
+        }
+        requests_mock.post(url, json={"features": [{"id": "a"}], "links": [link]})
+        requests_mock.post("https://example.com/stac/next", json={"features": []})
+
+        params = {"collections": ["landsat"]}
+        pages = list(StacApiIO().get_pages(url, method="POST", parameters=params))
+
+        assert pages[0]["links"] == [link]
+        assert requests_mock.last_request.json() == {**params, "token": "two"}
+        assert requests_mock.last_request.headers["X-Page"] == "2"
+
+    @pytest.mark.parametrize("href", ["", "#section", "?"])
+    def test_invalid_next_does_not_refetch_page(
+        self, requests_mock: Mocker, href: str
+    ) -> None:
+        url = "https://example.com/stac/search"
+        link = {"rel": "next", "href": href}
+        requests_mock.get(url, json={"features": [{"id": "a"}], "links": [link]})
+        pages = StacApiIO().get_pages(url)
+        next(pages)
+        with pytest.raises(APIError):
+            next(pages)
+        assert requests_mock.call_count == 1
+
     @pytest.mark.parametrize(
         ("attribute", "endpoint"),
         (("features", "search"), ("collections", "collections")),
